@@ -1,0 +1,235 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------- Enums ----------
+
+enum Role {
+  STUDENT
+  ACCOUNTANT
+  ADMIN
+}
+
+enum AuditAction {
+  STUDENT_CREATED
+  FEE_CREATED
+  FEE_UPDATED
+  FEE_STATUS_CHANGED
+  PAYMENT_APPROVED
+  PAYMENT_REJECTED
+  PAYMENT_SETTLED
+  INVOICES_GENERATED
+}
+
+enum Department {
+  COM
+  BUS
+  ACC
+  MKT
+}
+
+enum AcademicLevel {
+  ND1
+  ND2
+  HND1
+  HND2
+}
+
+enum FeeType {
+  SCHOOL_FEES
+  STUDY_MATERIAL
+}
+
+enum InvoiceStatus {
+  UNPAID
+  PARTIAL
+  PAID
+}
+
+enum PaymentMethod {
+  PAYSTACK
+  TRANSFER
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  REJECTED
+}
+
+enum Semester {
+  FIRST
+  SECOND
+}
+
+// ---------- Users ----------
+
+model User {
+  id           String   @id @default(cuid())
+  role         Role
+  email        String   @unique
+  passwordHash String
+  fullName     String
+  createdAt    DateTime @default(now())
+
+  student   Student?
+  reviewed  Payment[]  @relation("ReviewedBy")
+  auditLogs AuditLog[] @relation("AuditActor")
+
+  @@index([role])
+}
+
+model AuditLog {
+  id String @id @default(cuid())
+
+  action     AuditAction
+  entityType String
+  entityId   String
+
+  description String?
+
+  actorId String?
+  actor   User?   @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  before   Json?
+  after    Json?
+  metadata Json?
+
+  requestId String?
+  ipAddress String?
+  userAgent String?
+
+  createdAt DateTime @default(now())
+
+  @@index([actorId, createdAt])
+  @@index([entityType, entityId, createdAt])
+  @@index([action, createdAt])
+  @@index([createdAt])
+}
+
+// ---------- Students ----------
+
+model Student {
+  id         String        @id @default(cuid())
+  matricNo   String        @unique
+  department Department
+  level      AcademicLevel
+  userId     String        @unique
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+  invoices Invoice[]
+
+  @@index([department, level])
+}
+
+// ---------- Fees ----------
+
+model FeeItem {
+  id         String        @id @default(cuid())
+  name       String
+  type       FeeType
+  amount     Decimal       @db.Decimal(12, 2)
+  session    String
+  semester   Semester
+  level      AcademicLevel
+  department Department?
+  active     Boolean       @default(true)
+  createdAt  DateTime      @default(now())
+
+  invoices Invoice[]
+
+  @@index([session, level, active])
+  @@index([department, session])
+  @@index([type, active])
+}
+
+// ---------- Invoices ----------
+
+model Invoice {
+  id         String        @id @default(cuid())
+  studentId  String
+  feeItemId  String
+  session    String
+  amountDue  Decimal       @db.Decimal(12, 2)
+  amountPaid Decimal       @default(0) @db.Decimal(12, 2)
+  status     InvoiceStatus @default(UNPAID)
+  semester   Semester      @default(FIRST)
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+
+  student            Student             @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  feeItem            FeeItem             @relation(fields: [feeItemId], references: [id], onDelete: Restrict)
+  paymentAllocations PaymentAllocation[]
+
+  @@unique([studentId, feeItemId, session, semester])
+  @@index([studentId, status])
+  @@index([session, status])
+  @@index([semester, status])
+}
+
+// ---------- Payments ----------
+
+model Payment {
+  id              String              @id @default(cuid())
+  amount          Decimal             @db.Decimal(12, 2)
+  method          PaymentMethod
+  status          PaymentStatus       @default(PENDING)
+  reference       String              @unique
+  paidAt          DateTime? // Add this
+  gatewayResponse Json?
+  proofNote       String?
+  proofImageUrl   String?
+  rejectReason    String?
+  reviewedById    String?
+  reviewedAt      DateTime?
+  createdAt       DateTime            @default(now())
+  allocations     PaymentAllocation[]
+
+  reviewedBy User?    @relation("ReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+  receipt    Receipt?
+
+  @@index([status, createdAt])
+  @@index([reviewedById])
+}
+
+model PaymentAllocation {
+  id        String   @id @default(cuid())
+  paymentId String
+  invoiceId String
+  amount    Decimal  @db.Decimal(12, 2)
+  createdAt DateTime @default(now())
+
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+
+  @@unique([paymentId, invoiceId])
+  @@index([invoiceId])
+  @@index([paymentId])
+}
+
+// ---------- Receipts ----------
+
+model Receipt {
+  id        String   @id @default(cuid())
+  receiptNo String   @unique
+  paymentId String   @unique
+  issuedAt  DateTime @default(now())
+
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  @@index([issuedAt])
+}
+
+// ---------- Receipt Number Sequence ----------
+
+model ReceiptSequence {
+  year       Int      @id
+  lastNumber Int      @default(0)
+  updatedAt  DateTime @default(now()) @updatedAt
+}
