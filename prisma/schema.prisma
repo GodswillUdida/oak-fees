@@ -76,6 +76,7 @@ model User {
   passwordHash String
   fullName     String
   createdAt    DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   student   Student?
   reviewed  Payment[]  @relation("ReviewedBy")
@@ -123,6 +124,9 @@ model Student {
 
   user     User      @relation(fields: [userId], references: [id], onDelete: Restrict)
   invoices Invoice[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([department, level])
 }

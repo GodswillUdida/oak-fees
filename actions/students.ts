@@ -6,7 +6,7 @@ import { revalidatePath } from 'next/cache';
 import { prisma } from '@/lib/prisma';
 import { hashPassword, requireRole } from '@/lib/auth';
 import { createAuditLog } from '@/lib/audit';
-import { AuditAction } from '@/generated/prisma/client';
+import { AcademicLevel, AuditAction } from '@/generated/prisma/client';
 
 export interface StudentActionState {
     success?: boolean;
@@ -143,7 +143,7 @@ export async function createStudentAction(
                     matricNo,
                     department:
                         department as (typeof DEPARTMENTS)[number],
-                    level: level as never,
+                    level: level as AcademicLevel,
                     userId: user.id,
                 },
             });

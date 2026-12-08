@@ -138,9 +138,9 @@ export default async function StudentDashboard() {
     (invoice) => invoice.status === 'PAID',
   ).length;
 
-  const pendingCount = invoices.filter(
-    (invoice) => invoice.status === 'PARTIAL',
-  ).length;
+ const partialCount = invoices.filter(
+  (invoice) => invoice.status === 'PARTIAL',
+).length;
 
   // Group invoices by academic session and semester.
   const groupedInvoices = new Map<string, typeof invoices>();
@@ -249,7 +249,7 @@ export default async function StudentDashboard() {
               </span>
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
-              {pendingCount} partially paid
+              {partialCount} partially paid
             </p>
           </div>
         </div>
