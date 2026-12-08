@@ -47,7 +47,11 @@ export interface SessionUser {
     matricNo: string;
     department: string;
     level: string;
+    createdAt: Date;
+    updatedAt: Date;
   };
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 interface SessionJwtPayload {
@@ -55,7 +59,16 @@ interface SessionJwtPayload {
   role: Role;
   email: string;
   fullName: string;
-  student?: SessionUser['student'];
+  createdAt: string;
+  updatedAt: string;
+  student?: {
+    id: string;
+    matricNo: string;
+    department: string;
+    level: string;
+    createdAt: string;
+    updatedAt: string;
+  };
 }
 
 // ============================================================================
@@ -102,6 +115,8 @@ export async function loginStudent(
           email: true,
           fullName: true,
           passwordHash: true,
+          createdAt: true,
+          updatedAt:true,
         },
       },
     },
@@ -124,7 +139,11 @@ export async function loginStudent(
       matricNo: student.matricNo,
       department: student.department,
       level: student.level,
+      createdAt: student.createdAt,
+      updatedAt: student.updatedAt,
     },
+    createdAt: student.user.createdAt,
+    updatedAt: student.user.updatedAt,
   };
 }
 
@@ -151,6 +170,8 @@ export async function loginStaff(
       email: true,
       fullName: true,
       passwordHash: true,
+      createdAt: true,
+      updatedAt: true,
     },
   });
 
@@ -166,6 +187,8 @@ export async function loginStaff(
     role: user.role,
     email: user.email,
     fullName: user.fullName,
+    createdAt: user.createdAt,
+    updatedAt: user.updatedAt,
   };
 }
 
@@ -184,6 +207,8 @@ export async function createSession(user: SessionUser): Promise<void> {
     role: user.role,
     email: user.email,
     fullName: user.fullName,
+    createdAt: user.createdAt.toISOString(),
+    updatedAt: user.updatedAt.toISOString(),
     ...(user.student ? { student: user.student } : {}),
   })
     .setProtectedHeader({ alg: 'HS256' })
@@ -271,7 +296,20 @@ export async function getSessionFromToken(
 
     const claims = payload as unknown as SessionJwtPayload;
 
-    if (!claims.sub || !claims.role || !claims.email || !claims.fullName) {
+    if (
+      !claims.sub ||
+      !claims.role ||
+      !claims.email ||
+      !claims.fullName ||
+      !claims.createdAt ||
+      !claims.updatedAt
+    ) {
+      return null;
+    }
+
+    const createdAt = new Date(claims.createdAt);
+    const updatedAt = new Date(claims.updatedAt);
+    if (Number.isNaN(createdAt.getTime()) || Number.isNaN(updatedAt.getTime())) {
       return null;
     }
 
@@ -280,7 +318,15 @@ export async function getSessionFromToken(
       role: claims.role,
       email: claims.email,
       fullName: claims.fullName,
-      student: claims.student,
+      createdAt,
+      updatedAt,
+      student: claims.student
+        ? {
+            ...claims.student,
+            createdAt: new Date(claims.student.createdAt),
+            updatedAt: new Date(claims.student.updatedAt),
+          }
+        : undefined,
     };
   } catch {
     return null;

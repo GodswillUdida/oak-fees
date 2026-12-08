@@ -4,7 +4,9 @@ import {
   ArrowRight,
   CheckCircle2,
   Clock3,
+  FileText,
   ReceiptText,
+  Wallet,
   XCircle,
 } from 'lucide-react';
 import { requireRole } from '@/lib/auth';
@@ -35,6 +37,7 @@ export default async function AccountantDashboard() {
     successfulPayments,
     pendingTransfers,
     rejectedTransfers,
+    outstandingInvoices,
     recentPayments,
   ] = await Promise.all([
     prisma.payment.aggregate({
@@ -69,12 +72,26 @@ export default async function AccountantDashboard() {
       },
     }),
 
+    prisma.invoice.aggregate({
+      where: {
+        status: {
+          in: ['UNPAID', 'PARTIAL'],
+        },
+      },
+      _sum: {
+        amountDue: true,
+        amountPaid: true,
+      },
+      _count: {
+        id: true,
+      },
+    }),
+
     prisma.payment.findMany({
       where: {
         status: 'SUCCESS',
       },
       include: {
-        receipt: true,
         allocations: {
           include: {
             invoice: {
@@ -90,179 +107,236 @@ export default async function AccountantDashboard() {
           },
         },
       },
-      orderBy: {
-        paidAt: 'desc',
-      },
-      take: 6,
+      orderBy: [
+        { paidAt: 'desc' },
+        { createdAt: 'desc' },
+      ],
+      take: 8,
     }),
   ]);
 
   const collectedAmount = Number(successfulPayments._sum.amount ?? 0);
   const pendingAmount = Number(pendingTransfers._sum.amount ?? 0);
 
+  const outstandingAmount =
+    Number(outstandingInvoices._sum.amountDue ?? 0) -
+    Number(outstandingInvoices._sum.amountPaid ?? 0);
+
   const stats = [
     {
       label: 'Total Collected',
       value: formatNaira(collectedAmount),
-      description: `${successfulPayments._count.id} successful transactions`,
-      icon: CheckCircle2,
-      iconClass: 'text-emerald-600 bg-emerald-50',
+      description: `${successfulPayments._count.id.toLocaleString('en-NG')} successful transactions`,
+      icon: Wallet,
+      iconClass: 'bg-emerald-50 text-emerald-600',
+    },
+    {
+      label: 'Outstanding Fees',
+      value: formatNaira(outstandingAmount),
+      description: `${outstandingInvoices._count.id.toLocaleString('en-NG')} unpaid or partially paid invoices`,
+      icon: FileText,
+      iconClass: 'bg-blue-50 text-blue-600',
     },
     {
       label: 'Pending Transfers',
       value: pendingTransfers._count.id.toLocaleString('en-NG'),
       description: `${formatNaira(pendingAmount)} awaiting review`,
       icon: Clock3,
-      iconClass: 'text-amber-600 bg-amber-50',
+      iconClass: 'bg-amber-50 text-amber-600',
     },
     {
       label: 'Successful Payments',
       value: successfulPayments._count.id.toLocaleString('en-NG'),
       description: 'Confirmed transactions',
-      icon: ReceiptText,
-      iconClass: 'text-blue-600 bg-blue-50',
+      icon: CheckCircle2,
+      iconClass: 'bg-emerald-50 text-emerald-600',
     },
     {
       label: 'Rejected Transfers',
       value: rejectedTransfers.toLocaleString('en-NG'),
       description: 'Transfers not approved',
       icon: XCircle,
-      iconClass: 'text-rose-600 bg-rose-50',
+      iconClass: 'bg-rose-50 text-rose-600',
     },
   ];
 
   return (
-    <div className="space-y-8">
+    <div className="mx-auto w-full max-w-[1600px] space-y-8">
       {/* Page heading */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <section className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <span>Workspace</span>
+            <span>/</span>
+            <span className="font-medium text-foreground">Accountant</span>
+          </div>
+
+          <h1 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">
             Accountant Dashboard
           </h1>
+
           <p className="mt-1 text-sm text-muted-foreground">
-            Monitor payments, review bank transfers, and track collections.
+            Monitor financial activity, review student payments, and track
+            outstanding fees.
           </p>
         </div>
 
-        <Link
-          href="/accountant/payments"
-          className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          Review Payments
-          <ArrowRight className="size-4" />
-        </Link>
-      </div>
-
-      {/* Summary cards */}
-      <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
-        {stats.map((stat) => {
-          const Icon = stat.icon;
-
-          return (
-            <div
-              key={stat.label}
-              className="rounded-xl border bg-card p-5"
-            >
-              <div className="flex items-center justify-between">
-                <p className="text-sm font-medium text-muted-foreground">
-                  {stat.label}
-                </p>
-
-                <div className={`rounded-lg p-2 ${stat.iconClass}`}>
-                  <Icon className="size-5" />
-                </div>
-              </div>
-
-              <p className="mt-4 text-2xl font-semibold tracking-tight">
-                {stat.value}
-              </p>
-
-              <p className="mt-1 text-xs text-muted-foreground">
-                {stat.description}
-              </p>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Pending transfers notice */}
-      {pendingTransfers._count.id > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-amber-200 bg-amber-50 p-5">
-          <div>
-            <h2 className="font-semibold text-amber-900">
-              Transfers require your attention
-            </h2>
-            <p className="mt-1 text-sm text-amber-800">
-              {pendingTransfers._count.id} transfer(s), totaling{' '}
-              {formatNaira(pendingAmount)}, are awaiting review.
-            </p>
-          </div>
+        <div className="flex flex-wrap gap-2">
+          <Link
+            href="/accountant/transactions"
+            className="inline-flex items-center justify-center gap-2 rounded-lg border bg-background px-4 py-2.5 text-sm font-medium transition-colors hover:bg-muted"
+          >
+            <ReceiptText className="size-4" />
+            Transactions
+          </Link>
 
           <Link
             href="/accountant/payments"
-            className="text-sm font-semibold text-amber-900 underline underline-offset-4"
+            className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90"
           >
-            Review now
+            Review Payments
+            <ArrowRight className="size-4" />
           </Link>
         </div>
-      )}
+      </section>
 
-      {/* Recent payments */}
-      <section className="overflow-hidden rounded-xl border bg-card">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b p-5">
-          <div>
-            <h2 className="font-semibold">Recent Successful Payments</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Latest confirmed student transactions.
-            </p>
+      {/* Financial summary */}
+      <section>
+        <div className="mb-4">
+          <h2 className="font-semibold tracking-tight">Financial Overview</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Current payment and invoice position.
+          </p>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5">
+          {stats.map((stat) => {
+            const Icon = stat.icon;
+
+            return (
+              <div
+                key={stat.label}
+                className="min-w-0 rounded-xl border bg-card p-5 shadow-sm"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <p className="text-sm font-medium text-muted-foreground">
+                    {stat.label}
+                  </p>
+
+                  <div className={`shrink-0 rounded-lg p-2 ${stat.iconClass}`}>
+                    <Icon className="size-4" />
+                  </div>
+                </div>
+
+                <p className="mt-4 break-words text-2xl font-semibold tracking-tight">
+                  {stat.value}
+                </p>
+
+                <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+                  {stat.description}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Pending transfers alert */}
+      {pendingTransfers._count.id > 0 && (
+        <section className="flex flex-col gap-4 rounded-xl border border-amber-200 bg-amber-50/70 p-5 sm:flex-row sm:items-center sm:justify-between dark:border-amber-900 dark:bg-amber-950/20">
+          <div className="flex items-start gap-3">
+            <div className="rounded-lg bg-amber-100 p-2 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400">
+              <Clock3 className="size-5" />
+            </div>
+
+            <div>
+              <h2 className="font-semibold text-amber-950 dark:text-amber-300">
+                Transfers require your attention
+              </h2>
+
+              <p className="mt-1 text-sm text-amber-900/80 dark:text-amber-400">
+                {pendingTransfers._count.id.toLocaleString('en-NG')} transfer(s)
+                totaling {formatNaira(pendingAmount)} are awaiting review.
+              </p>
+            </div>
           </div>
 
           <Link
             href="/accountant/payments"
-            className="text-sm font-medium text-primary hover:underline"
+            className="inline-flex shrink-0 items-center gap-2 text-sm font-semibold text-amber-900 hover:underline dark:text-amber-300"
           >
-            View payments
+            Review transfers
+            <ArrowRight className="size-4" />
+          </Link>
+        </section>
+      )}
+
+      {/* Recent successful payments */}
+      <section className="overflow-hidden rounded-xl border bg-card shadow-sm">
+        <div className="flex flex-col justify-between gap-3 border-b p-5 sm:flex-row sm:items-center">
+          <div>
+            <h2 className="font-semibold tracking-tight">
+              Recent Successful Payments
+            </h2>
+
+            <p className="mt-1 text-sm text-muted-foreground">
+              The latest confirmed student transactions.
+            </p>
+          </div>
+
+          <Link
+            href="/accountant/transactions"
+            className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
+          >
+            View transaction history
+            <ArrowRight className="size-4" />
           </Link>
         </div>
 
         {recentPayments.length === 0 ? (
-          <div className="px-5 py-12 text-center">
-            <ReceiptText className="mx-auto size-8 text-muted-foreground" />
-            <p className="mt-3 font-medium">No successful payments yet</p>
+          <div className="px-5 py-14 text-center">
+            <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-muted">
+              <ReceiptText className="size-6 text-muted-foreground" />
+            </div>
+
+            <h3 className="mt-4 font-medium">No successful payments yet</h3>
+
             <p className="mt-1 text-sm text-muted-foreground">
-              Confirmed student payments will appear here.
+              Confirmed student transactions will appear here.
             </p>
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full min-w-[850px] text-sm">
               <thead className="border-b bg-muted/40 text-left">
                 <tr>
-                  <th className="whitespace-nowrap px-5 py-3 font-medium">
-                    Student
-                  </th>
-                  <th className="whitespace-nowrap px-5 py-3 font-medium">
-                    Reference
-                  </th>
-                  <th className="whitespace-nowrap px-5 py-3 font-medium">
-                    Fee Items
-                  </th>
-                  <th className="whitespace-nowrap px-5 py-3 font-medium">
-                    Method
-                  </th>
-                  <th className="whitespace-nowrap px-5 py-3 font-medium">
-                    Date
-                  </th>
-                  <th className="whitespace-nowrap px-5 py-3 text-right font-medium">
-                    Amount
-                  </th>
+                  <th className="px-5 py-3 font-medium">Student</th>
+                  <th className="px-5 py-3 font-medium">Reference</th>
+                  <th className="px-5 py-3 font-medium">Fee Items</th>
+                  <th className="px-5 py-3 font-medium">Method</th>
+                  <th className="px-5 py-3 font-medium">Date</th>
+                  <th className="px-5 py-3 text-right font-medium">Amount</th>
                 </tr>
               </thead>
 
               <tbody className="divide-y">
                 {recentPayments.map((payment) => {
-                  const firstAllocation = payment.allocations[0];
-                  const student = firstAllocation?.invoice.student;
+                  const students = [
+                    ...new Map(
+                      payment.allocations.map((allocation) => {
+                        const student = allocation.invoice.student;
+
+                        return [
+                          student.id,
+                          {
+                            id: student.id,
+                            name: student.user.fullName,
+                            matricNo: student.matricNo,
+                          },
+                        ];
+                      }),
+                    ).values(),
+                  ];
 
                   const feeNames = [
                     ...new Set(
@@ -273,22 +347,45 @@ export default async function AccountantDashboard() {
                   ];
 
                   return (
-                    <tr key={payment.id}>
-                      <td className="whitespace-nowrap px-5 py-4">
-                        <p className="font-medium">
-                          {student?.user.fullName ?? 'Unknown student'}
-                        </p>
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          {student?.matricNo ?? '—'}
-                        </p>
+                    <tr
+                      key={payment.id}
+                      className="transition-colors hover:bg-muted/30"
+                    >
+                      <td className="px-5 py-4">
+                        {students.length === 1 ? (
+                          <>
+                            <p className="font-medium">
+                              {students[0].name}
+                            </p>
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              {students[0].matricNo}
+                            </p>
+                          </>
+                        ) : students.length > 1 ? (
+                          <>
+                            <p className="font-medium">Multiple students</p>
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              {students.length} students
+                            </p>
+                          </>
+                        ) : (
+                          <>
+                            <p className="font-medium">Unallocated payment</p>
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              No invoice allocation
+                            </p>
+                          </>
+                        )}
                       </td>
 
-                      <td className="whitespace-nowrap px-5 py-4 font-mono text-xs">
+                      <td className="px-5 py-4 font-mono text-xs">
                         {payment.reference}
                       </td>
 
-                      <td className="px-5 py-4">
-                        {feeNames.join(', ')}
+                      <td className="max-w-[220px] px-5 py-4">
+                        <span className="line-clamp-2 text-muted-foreground">
+                          {feeNames.length > 0 ? feeNames.join(', ') : '—'}
+                        </span>
                       </td>
 
                       <td className="whitespace-nowrap px-5 py-4">
@@ -301,7 +398,7 @@ export default async function AccountantDashboard() {
                         {formatDate(payment.paidAt ?? payment.createdAt)}
                       </td>
 
-                      <td className="whitespace-nowrap px-5 py-4 text-right font-medium">
+                      <td className="whitespace-nowrap px-5 py-4 text-right font-semibold tabular-nums">
                         {formatNaira(Number(payment.amount))}
                       </td>
                     </tr>
@@ -312,6 +409,14 @@ export default async function AccountantDashboard() {
           </div>
         )}
       </section>
+
+      {/* Accounting note */}
+      <p className="text-xs leading-relaxed text-muted-foreground">
+        Total Collected represents the gross amount of successful payment
+        records. Outstanding Fees represents the remaining balances on unpaid
+        and partially paid invoices. These figures measure different aspects
+        of the payment process.
+      </p>
     </div>
   );
 }

@@ -14,31 +14,53 @@ function sumAmounts(amounts: Prisma.Decimal[]) {
 }
 
 export async function getPaymentReconciliation() {
-  const successfulPayments = await prisma.payment.findMany({
-    where: { status: 'SUCCESS' },
-    orderBy: { createdAt: 'desc' },
-    include: {
-      receipt: {
-        select: {
-          id: true,
-          receiptNo: true,
-          issuedAt: true,
+  // Run independent database queries concurrently.
+  const [successfulPayments, allocationGroups] = await Promise.all([
+    prisma.payment.findMany({
+      where: { status: 'SUCCESS' },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        reference: true,
+        amount: true,
+        method: true,
+        createdAt: true,
+        receipt: {
+          select: { id: true },
         },
-      },
-      allocations: {
-        include: {
-          invoice: {
-            select: {
-              id: true,
-              studentId: true,
-              session: true,
-              semester: true,
+        allocations: {
+          select: {
+            id: true,
+            invoiceId: true,
+            amount: true,
+            invoice: {
+              select: {
+                studentId: true,
+                session: true,
+                semester: true,
+              },
             },
           },
         },
       },
-    },
-  });
+    }),
+
+    prisma.paymentAllocation.groupBy({
+      by: ['invoiceId'],
+      where: {
+        payment: {
+          is: { status: 'SUCCESS' },
+        },
+      },
+      _sum: {
+        amount: true,
+      },
+    }),
+  ]);
+
+  // --------------------------------------------------
+  // Successful payments without receipts
+  // --------------------------------------------------
 
   const paymentsWithoutReceipts = successfulPayments
     .filter((payment) => !payment.receipt)
@@ -50,6 +72,10 @@ export async function getPaymentReconciliation() {
       createdAt: payment.createdAt,
     }));
 
+  // --------------------------------------------------
+  // Successful payments without allocations
+  // --------------------------------------------------
+
   const paymentsWithoutAllocations = successfulPayments
     .filter((payment) => payment.allocations.length === 0)
     .map((payment) => ({
@@ -59,6 +85,10 @@ export async function getPaymentReconciliation() {
       method: payment.method,
       createdAt: payment.createdAt,
     }));
+
+  // --------------------------------------------------
+  // Payment allocation mismatches
+  // --------------------------------------------------
 
   const allocationMismatches = successfulPayments
     .map((payment) => {
@@ -75,7 +105,10 @@ export async function getPaymentReconciliation() {
         createdAt: payment.createdAt,
       };
     })
-    .filter((payment) => !payment.paymentAmount.equals(payment.allocatedAmount))
+    .filter(
+      (payment) =>
+        !payment.paymentAmount.equals(payment.allocatedAmount),
+    )
     .map((payment) => ({
       id: payment.id,
       reference: payment.reference,
@@ -85,6 +118,10 @@ export async function getPaymentReconciliation() {
       createdAt: payment.createdAt,
     }));
 
+  // --------------------------------------------------
+  // Invalid allocations
+  // --------------------------------------------------
+
   const invalidAllocations = successfulPayments.flatMap((payment) => {
     const allocations = payment.allocations;
 
@@ -92,39 +129,41 @@ export async function getPaymentReconciliation() {
 
     const first = allocations[0].invoice;
 
-    const invalid = allocations.filter((allocation) => {
+    return allocations.flatMap((allocation) => {
       const invoice = allocation.invoice;
+      const reasons: string[] = [];
 
-      return (
-        allocation.amount.lte(0) ||
-        invoice.studentId !== first.studentId ||
-        invoice.session !== first.session ||
-        invoice.semester !== first.semester
-      );
+      if (allocation.amount.lte(0)) {
+        reasons.push('Allocation amount is zero or negative');
+      }
+
+      if (invoice.studentId !== first.studentId) {
+        reasons.push('Allocation belongs to a different student');
+      }
+
+      if (invoice.session !== first.session) {
+        reasons.push('Allocation belongs to a different academic session');
+      }
+
+      if (invoice.semester !== first.semester) {
+        reasons.push('Allocation belongs to a different semester');
+      }
+
+      if (reasons.length === 0) return [];
+
+      return [{
+        id: allocation.id,
+        paymentReference: payment.reference,
+        invoiceId: allocation.invoiceId,
+        amount: allocation.amount.toString(),
+        reason: reasons.join('; '),
+      }];
     });
-
-    return invalid.map((allocation) => ({
-      id: allocation.id,
-      paymentReference: payment.reference,
-      invoiceId: allocation.invoiceId,
-      amount: allocation.amount.toString(),
-      reason: allocation.amount.lte(0)
-        ? 'Allocation amount is zero or negative'
-        : 'Payment allocations span different students, sessions, or semesters',
-    }));
   });
 
-  const allocationGroups = await prisma.paymentAllocation.groupBy({
-    by: ['invoiceId'],
-    where: {
-      payment: {
-        is: { status: 'SUCCESS' },
-      },
-    },
-    _sum: {
-      amount: true,
-    },
-  });
+  // --------------------------------------------------
+  // Successful allocation totals per invoice
+  // --------------------------------------------------
 
   const allocatedByInvoice = new Map(
     allocationGroups.map((group) => [
@@ -137,10 +176,14 @@ export async function getPaymentReconciliation() {
     (group) => group.invoiceId,
   );
 
+  // --------------------------------------------------
+  // Retrieve invoices requiring reconciliation
+  // --------------------------------------------------
+
   const invoices = await prisma.invoice.findMany({
     where: {
       OR: [
-        ...(relevantInvoiceIds.length
+        ...(relevantInvoiceIds.length > 0
           ? [{ id: { in: relevantInvoiceIds } }]
           : []),
         { amountPaid: { gt: 0 } },
@@ -154,7 +197,9 @@ export async function getPaymentReconciliation() {
           department: true,
           level: true,
           user: {
-            select: { fullName: true },
+            select: {
+              fullName: true,
+            },
           },
         },
       },
@@ -165,8 +210,14 @@ export async function getPaymentReconciliation() {
         },
       },
     },
-    orderBy: { updatedAt: 'desc' },
+    orderBy: {
+      updatedAt: 'desc',
+    },
   });
+
+  // --------------------------------------------------
+  // Invoice balance mismatches
+  // --------------------------------------------------
 
   const invoiceBalanceMismatches = invoices
     .map((invoice) => {
@@ -199,12 +250,17 @@ export async function getPaymentReconciliation() {
       difference: invoice.difference.toString(),
     }));
 
+  // --------------------------------------------------
+  // Fully covered invoices not marked as paid
+  // --------------------------------------------------
+
   const fullyCoveredInvoices = invoices
     .filter((invoice) => {
       const allocated = allocatedByInvoice.get(invoice.id) ?? ZERO;
 
+      // Exact coverage only. Overpayments belong in their own section.
       return (
-        allocated.gte(invoice.amountDue) &&
+        allocated.equals(invoice.amountDue) &&
         invoice.status !== 'PAID'
       );
     })
@@ -220,24 +276,34 @@ export async function getPaymentReconciliation() {
       status: invoice.status,
     }));
 
+  // --------------------------------------------------
+  // Overpaid invoices
+  // --------------------------------------------------
+
   const overpaidInvoices = invoices
     .filter((invoice) => {
       const allocated = allocatedByInvoice.get(invoice.id) ?? ZERO;
+
       return allocated.gt(invoice.amountDue);
     })
-    .map((invoice) => ({
-      id: invoice.id,
-      studentName: invoice.student.user.fullName,
-      matricNo: invoice.student.matricNo,
-      feeName: invoice.feeItem.name,
-      amountDue: invoice.amountDue.toString(),
-      successfulAllocations: (
-        allocatedByInvoice.get(invoice.id) ?? ZERO
-      ).toString(),
-      excess: (
-        (allocatedByInvoice.get(invoice.id) ?? ZERO).sub(invoice.amountDue)
-      ).toString(),
-    }));
+    .map((invoice) => {
+      const allocated =
+        allocatedByInvoice.get(invoice.id) ?? ZERO;
+
+      return {
+        id: invoice.id,
+        studentName: invoice.student.user.fullName,
+        matricNo: invoice.student.matricNo,
+        feeName: invoice.feeItem.name,
+        amountDue: invoice.amountDue.toString(),
+        successfulAllocations: allocated.toString(),
+        excess: allocated.sub(invoice.amountDue).toString(),
+      };
+    });
+
+  // --------------------------------------------------
+  // Overall reconciliation summary
+  // --------------------------------------------------
 
   const issueCount =
     paymentsWithoutReceipts.length +
@@ -250,10 +316,12 @@ export async function getPaymentReconciliation() {
 
   return {
     checkedAt: new Date(),
+
     summary: {
       successfulPaymentsChecked: successfulPayments.length,
       invoicesChecked: invoices.length,
       issueCount,
+
       paymentsWithoutReceipts: paymentsWithoutReceipts.length,
       paymentsWithoutAllocations: paymentsWithoutAllocations.length,
       allocationMismatches: allocationMismatches.length,
@@ -262,6 +330,7 @@ export async function getPaymentReconciliation() {
       fullyCoveredInvoices: fullyCoveredInvoices.length,
       overpaidInvoices: overpaidInvoices.length,
     },
+
     paymentsWithoutReceipts,
     paymentsWithoutAllocations,
     allocationMismatches,
