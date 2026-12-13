@@ -141,135 +141,107 @@ export async function getAdminReportData(filters: ReportFilters) {
   // Database Queries
   // ========================================================================
 
-  const [
-    allocations,
-    outstandingInvoices,
-    sessions,
-    invoiceTotals,
-    outstandingTotals,
-    allTimeAllocationTotals
-  ] = await Promise.all([
-    // 1. Successful payment allocations
-    prisma.paymentAllocation.findMany({
-      where: allocationWhere,
-      include: {
-        payment: {
-          select: {
-            id: true,
-            reference: true,
-            method: true,
-            paidAt: true,
-          },
+const [
+  allocations,
+  outstandingInvoices,
+  sessions,
+  invoiceTotals,
+] = await Promise.all([
+  // 1. Successful payment allocations within selected date range
+  prisma.paymentAllocation.findMany({
+    where: allocationWhere,
+    include: {
+      payment: {
+        select: {
+          id: true,
+          reference: true,
+          method: true,
+          paidAt: true,
         },
-        invoice: {
-          select: {
-            session: true,
-            semester: true,
-            student: {
-              select: {
-                matricNo: true,
-                department: true,
-                level: true,
-                user: {
-                  select: {
-                    fullName: true,
-                  },
+      },
+      invoice: {
+        select: {
+          session: true,
+          semester: true,
+          student: {
+            select: {
+              matricNo: true,
+              department: true,
+              level: true,
+              user: {
+                select: {
+                  fullName: true,
                 },
               },
             },
-            feeItem: {
-              select: {
-                name: true,
-                type: true,
-              },
+          },
+          feeItem: {
+            select: {
+              name: true,
+              type: true,
             },
           },
         },
       },
-      orderBy: {
-        payment: {
-          paidAt: 'desc',
-        },
+    },
+    orderBy: {
+      payment: {
+        paidAt: 'desc',
       },
-    }),
+    },
+  }),
 
-    // 2. Outstanding invoice details
-    prisma.invoice.findMany({
-      where: outstandingWhere,
-      include: {
-        student: {
-          select: {
-            matricNo: true,
-            department: true,
-            level: true,
-            user: {
-              select: {
-                fullName: true,
-              },
+  // 2. Outstanding invoice details
+  prisma.invoice.findMany({
+    where: outstandingWhere,
+    include: {
+      student: {
+        select: {
+          matricNo: true,
+          department: true,
+          level: true,
+          user: {
+            select: {
+              fullName: true,
             },
           },
         },
-        feeItem: {
-          select: {
-            name: true,
-            type: true,
-          },
+      },
+      feeItem: {
+        select: {
+          name: true,
+          type: true,
         },
       },
-      orderBy: {
-        amountDue: 'desc',
-      },
-    }),
+    },
+    orderBy: {
+      amountDue: 'desc',
+    },
+  }),
 
-    // 3. Available academic sessions
-    prisma.invoice.findMany({
-      distinct: ['session'],
-      select: {
-        session: true,
-      },
-      orderBy: {
-        session: 'desc',
-      },
-    }),
+  // 3. Available academic sessions
+  prisma.invoice.findMany({
+    distinct: ['session'],
+    select: {
+      session: true,
+    },
+    orderBy: {
+      session: 'desc',
+    },
+  }),
 
-    // 4. Financial totals across ALL matching invoices
-    prisma.invoice.aggregate({
-      where: invoiceFilter,
-      _sum: {
-        amountDue: true,
-        amountPaid: true,
-      },
-      _count: {
-        _all: true,
-      },
-    }),
-
-    // 5. Financial totals for outstanding invoices only
-    prisma.invoice.aggregate({
-      where: outstandingWhere,
-      _sum: {
-        amountDue: true,
-        amountPaid: true,
-      },
-    }),
-
-    // 6. All-time successful allocations for the collection progress metric
-    prisma.paymentAllocation.aggregate({
-      where: {
-        payment: {
-          is: {
-            status: 'SUCCESS',
-          },
-        },
-        invoice: {
-          is: invoiceFilter,
-        },
-      },
-      _sum: {
-        amount: true,
-      },
-    }),
-  ]);
+  // 4. All matching invoices: billed and confirmed paid totals
+  prisma.invoice.aggregate({
+    where: invoiceFilter,
+    _sum: {
+      amountDue: true,
+      amountPaid: true,
+    },
+    _count: {
+      _all: true,
+    },
+  }),
+]);
 
   // ========================================================================
   // Collection Calculations
@@ -362,12 +334,7 @@ export async function getAdminReportData(filters: ReportFilters) {
     invoiceTotals._sum.amountDue ?? new Prisma.Decimal(0);
 
   const totalPaid =
-    allTimeAllocationTotals._sum.amount ?? new Prisma.Decimal(0);
-
-  // const totalOutstanding =
-  //   (outstandingTotals._sum.amountDue ?? new Prisma.Decimal(0)).minus(
-  //     outstandingTotals._sum.amountPaid ?? new Prisma.Decimal(0),
-  //   );
+  invoiceTotals._sum.amountPaid ?? new Prisma.Decimal(0);
 
   const totalOutstanding = totalBilled.minus(totalPaid);
 
