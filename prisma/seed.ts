@@ -192,7 +192,7 @@ async function main() {
 
   // 1. Create staff accounts.
   const admin = await prisma.user.upsert({
-    where: { email: "admin@oakfees.test" },
+    where: { email: "admin@oakfees.com" },
     update: {
       fullName: "Oak School Administrator",
       passwordHash: adminPasswordHash,
@@ -200,14 +200,14 @@ async function main() {
     },
     create: {
       fullName: "Oak School Administrator",
-      email: "admin@oakfees.test",
+      email: "admin@oakfees.com",
       passwordHash: adminPasswordHash,
       role: "ADMIN",
     },
   });
 
   const accountant = await prisma.user.upsert({
-    where: { email: "accountant@oakfees.test" },
+    where: { email: "accountant@oakfees.com" },
     update: {
       fullName: "Oak School Accountant",
       passwordHash: accountantPasswordHash,
@@ -215,7 +215,7 @@ async function main() {
     },
     create: {
       fullName: "Oak School Accountant",
-      email: "accountant@oakfees.test",
+      email: "accountant@oakfees.com",
       passwordHash: accountantPasswordHash,
       role: "ACCOUNTANT",
     },
@@ -229,7 +229,7 @@ async function main() {
   for (const student of demoStudents) {
     const email = `${student.matricNo
       .toLowerCase()
-      .replaceAll("/", "-")}@student.oakfees.test`;
+      .replaceAll("/", "-")}@student.oakfees.com`;
 
     const user = await prisma.user.upsert({
       where: { email },

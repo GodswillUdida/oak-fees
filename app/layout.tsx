@@ -102,6 +102,7 @@ export default function RootLayout({
   return (
     <html
       lang="en-NG"
+       data-scroll-behavior="smooth"
       className={`${inter.variable} ${poppins.variable} ${geistMono.variable} h-full antialiased`}
       suppressHydrationWarning
     >

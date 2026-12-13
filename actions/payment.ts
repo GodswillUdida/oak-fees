@@ -110,7 +110,8 @@ async function createReservedPayment(params: {
     method === 'PAYSTACK' ? 'OAK' : 'TRF'
   );
 
-  return prisma.$transaction(async (tx) => {
+ return prisma.$transaction(
+  async (tx) => {
     const sortedIds = [...invoiceIds].sort();
 
     const lockedInvoices = await tx.$queryRaw<Array<{ id: string }>>(
@@ -307,7 +308,12 @@ async function createReservedPayment(params: {
       semester: firstInvoice.semester,
       feeNames: selectedInvoices.map((item) => item.feeItem.name),
     };
-  });
+  },
+  {
+    maxWait: 10_000,
+    timeout: 15_000,
+  }
+);
 }
 
 // ============================================================================
