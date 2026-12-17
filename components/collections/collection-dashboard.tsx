@@ -144,10 +144,9 @@ export async function CollectionDashboard({
         <form action={basePath} method="GET" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
           <div className="space-y-2 lg:col-span-2">
             <label htmlFor="session" className="text-sm font-medium">Academic session</label>
-            <select id="session" name="session" defaultValue={data.filters.session ?? ""} className={inputClass}>
-              {!data.availableSessions.length && <option value="">No sessions available</option>}
+            <select id="session" name="session" defaultValue={data.filters.session ?? "ALL"} className={inputClass}>
+              <option value="ALL">All sessions</option>
               {data.availableSessions.map((session) => <option key={session} value={session}>{session}</option>)}
-              <option value="">All sessions</option>
             </select>
           </div>
           <div className="space-y-2">
@@ -209,7 +208,7 @@ export async function CollectionDashboard({
             <h2 className="font-semibold tracking-tight">Departmental collection performance</h2>
             <p className="mt-1 text-sm text-muted-foreground">Compare student population, billed fees, confirmed payments and outstanding balances.</p>
           </div>
-          <span className="text-xs text-muted-foreground">{data.filters.session ?? "All sessions"}{data.filters.semester ? ` · ${data.filters.semester} semester` : ""}</span>
+          <span className="text-xs text-muted-foreground">{data.filters.session === "ALL" ? "All sessions" : data.filters.session}{data.filters.semester ? ` · ${data.filters.semester} semester` : ""}</span>
         </div>
         {data.departments.length === 0 ? (
           <p className="py-10 text-center text-sm text-muted-foreground">No student records match these filters.</p>
