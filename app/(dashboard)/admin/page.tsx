@@ -201,6 +201,13 @@ export default async function AdminDashboard() {
       iconClass: "bg-violet-50 text-violet-700",
     },
     {
+      title: "Fee Collection Analytics",
+      description: "Compare departmental collections and student payment status.",
+      href: "/admin/collections",
+      icon: ReceiptText,
+      iconClass: "bg-emerald-50 text-emerald-700",
+    },
+    {
       title: "Financial Reports",
       description: "Review payment and bursary reports.",
       href: "/admin/reports",
