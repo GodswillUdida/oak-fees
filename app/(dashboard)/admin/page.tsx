@@ -15,6 +15,7 @@ import {
 import { requireRole } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@/generated/prisma/client";
+import { getPendingTransferSummary } from "@/lib/pending-transfer-summary";
 
 export const instant = false;
 
@@ -85,14 +86,7 @@ export default async function AdminDashboard() {
       _count: { id: true },
     }),
 
-    prisma.payment.aggregate({
-      where: {
-        method: "TRANSFER",
-        status: "PENDING",
-      },
-      _sum: { amount: true },
-      _count: { id: true },
-    }),
+    getPendingTransferSummary(),
 
     prisma.payment.findMany({
       take: 8,
