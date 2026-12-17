@@ -90,7 +90,7 @@ export async function getCollectionDashboard(filters: CollectionFilters) {
       : {}),
   };
 
-  const [departmentRows, pendingTransfers, studentCount] = await Promise.all([
+  const [departmentRows, levelCollectionRows, pendingTransfers, studentCount] = await Promise.all([
     prisma.$queryRaw<
       Array<{
         department: string;
@@ -117,6 +117,34 @@ export async function getCollectionDashboard(filters: CollectionFilters) {
       GROUP BY s."department"
       ORDER BY s."department"
     `),
+    prisma.$queryRaw<
+      Array<{
+        department: string;
+        level: string;
+        studentCount: number;
+        billed: string;
+        paid: string;
+        invoiceCount: number;
+      }>
+    >(Prisma.sql`
+      SELECT
+        s."department"::text AS department,
+        s."level"::text AS level,
+        COUNT(DISTINCT s."id")::int AS "studentCount",
+        COALESCE(SUM(i."amountDue"), 0)::text AS billed,
+        COALESCE(SUM(i."amountPaid"), 0)::text AS paid,
+        COUNT(i."id")::int AS "invoiceCount"
+      FROM "Student" s
+      LEFT JOIN "Invoice" i
+        ON i."studentId" = s."id"
+        ${session ? Prisma.sql`AND i."session" = ${session}` : Prisma.empty}
+        ${semester ? Prisma.sql`AND i."semester"::text = ${semester}` : Prisma.empty}
+      WHERE 1 = 1
+        ${department ? Prisma.sql`AND s."department"::text = ${department}` : Prisma.empty}
+        ${level ? Prisma.sql`AND s."level"::text = ${level}` : Prisma.empty}
+      GROUP BY s."department", s."level"
+      ORDER BY s."department", s."level"
+    `),
     prisma.payment.aggregate({
       where: {
         method: "TRANSFER",
@@ -141,6 +169,22 @@ export async function getCollectionDashboard(filters: CollectionFilters) {
       billed,
       paid,
       outstanding,
+      collectionRate: billed > 0 ? Math.min(100, (paid / billed) * 100) : 0,
+    };
+  });
+
+  const levelCollections = levelCollectionRows.map((row) => {
+    const billed = money(row.billed);
+    const paid = money(row.paid);
+    return {
+      department: row.department,
+      departmentName: departmentLabels[row.department] ?? row.department,
+      level: row.level,
+      studentCount: row.studentCount,
+      invoiceCount: row.invoiceCount,
+      billed,
+      paid,
+      outstanding: Math.max(0, billed - paid),
       collectionRate: billed > 0 ? Math.min(100, (paid / billed) * 100) : 0,
     };
   });
@@ -298,6 +342,7 @@ export async function getCollectionDashboard(filters: CollectionFilters) {
     filters: { session: session ?? "ALL", semester, department, level, status, q: query },
     availableSessions,
     departments,
+    levelCollections,
     totals,
     population: {
       total: studentCount,
