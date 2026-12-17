@@ -200,9 +200,12 @@ export async function getCollectionDashboard(filters: CollectionFilters) {
     { students: 0, billed: 0, paid: 0, outstanding: 0, invoices: 0 },
   );
 
-  const levelBreakdown = LEVELS.map((item) => {
+  const visibleDepartments = department ? [department] : DEPARTMENTS;
+  const visibleLevels = level ? [level] : LEVELS;
+
+  const levelBreakdown = visibleLevels.map((item) => {
     const byDepartment = Object.fromEntries(
-      DEPARTMENTS.map((code) => [
+      visibleDepartments.map((code) => [
         code,
         populationGroups.find(
           (group) => group.department === code && group.level === item,
@@ -347,7 +350,7 @@ export async function getCollectionDashboard(filters: CollectionFilters) {
     population: {
       total: studentCount,
       levels: levelBreakdown,
-      departments: DEPARTMENTS.map((code) => ({
+      departments: visibleDepartments.map((code) => ({
         code,
         name: departmentLabels[code],
         total: populationGroups
