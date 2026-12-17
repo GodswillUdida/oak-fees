@@ -49,6 +49,7 @@ export async function getCollectionDashboard(filters: CollectionFilters) {
     }),
     prisma.student.groupBy({
       by: ["department", "level"],
+      where: studentWhere,
       _count: { _all: true },
     }),
   ]);
@@ -56,9 +57,11 @@ export async function getCollectionDashboard(filters: CollectionFilters) {
   const availableSessions = sessions.map((item) => item.session);
   const requestedSession = filters.session?.trim();
   const session =
-    requestedSession && availableSessions.includes(requestedSession)
-      ? requestedSession
-      : availableSessions[0] ?? undefined;
+    filters.session === undefined
+      ? availableSessions[0] ?? undefined
+      : requestedSession && requestedSession !== "ALL" && availableSessions.includes(requestedSession)
+        ? requestedSession
+        : undefined;
   const semester = enumValue(filters.semester, SEMESTERS);
   const department = enumValue(filters.department, DEPARTMENTS);
   const level = enumValue(filters.level, LEVELS);
@@ -292,7 +295,7 @@ export async function getCollectionDashboard(filters: CollectionFilters) {
   });
 
   return {
-    filters: { session, semester, department, level, status, q: query },
+    filters: { session: session ?? "ALL", semester, department, level, status, q: query },
     availableSessions,
     departments,
     totals,
