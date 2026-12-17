@@ -246,6 +246,43 @@ export async function CollectionDashboard({
 
       <section className="overflow-hidden rounded-2xl border bg-card shadow-sm">
         <div className="border-b p-5 sm:p-6">
+          <h2 className="font-semibold tracking-tight">Collection by department and level</h2>
+          <p className="mt-1 text-sm text-muted-foreground">Financial collection details for each ND and HND level.</p>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[850px] text-sm">
+            <thead className="bg-muted/40 text-left text-muted-foreground">
+              <tr>
+                <th className="px-5 py-3 font-medium">Department</th>
+                <th className="px-5 py-3 font-medium">Level</th>
+                <th className="px-5 py-3 text-right font-medium">Students</th>
+                <th className="px-5 py-3 text-right font-medium">Billed</th>
+                <th className="px-5 py-3 text-right font-medium">Paid</th>
+                <th className="px-5 py-3 text-right font-medium">Outstanding</th>
+                <th className="px-5 py-3 text-right font-medium">Collection</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {data.levelCollections.length === 0 ? (
+                <tr><td colSpan={7} className="px-5 py-8 text-center text-muted-foreground">No collection records for this selection.</td></tr>
+              ) : data.levelCollections.map((item) => (
+                <tr key={`${item.department}-${item.level}`} className="hover:bg-muted/30">
+                  <td className="px-5 py-3 font-medium">{item.departmentName}</td>
+                  <td className="px-5 py-3">{item.level}</td>
+                  <td className="px-5 py-3 text-right tabular-nums">{item.studentCount.toLocaleString("en-NG")}</td>
+                  <td className="px-5 py-3 text-right tabular-nums">{formatNaira(item.billed)}</td>
+                  <td className="px-5 py-3 text-right font-medium text-emerald-700 tabular-nums">{formatNaira(item.paid)}</td>
+                  <td className="px-5 py-3 text-right font-medium text-rose-700 tabular-nums">{formatNaira(item.outstanding)}</td>
+                  <td className="px-5 py-3 text-right tabular-nums">{item.collectionRate.toFixed(1)}%</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="overflow-hidden rounded-2xl border bg-card shadow-sm">
+        <div className="border-b p-5 sm:p-6">
           <div className="flex items-center gap-3">
             <div className="rounded-xl bg-primary/10 p-2.5 text-primary"><Users className="size-5" /></div>
             <div>
