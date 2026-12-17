@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { requireRole } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { getPendingTransferSummary } from '@/lib/pending-transfer-summary';
 
 export const instant = false;
 
@@ -52,18 +53,7 @@ export default async function AccountantDashboard() {
       },
     }),
 
-    prisma.payment.aggregate({
-      where: {
-        method: 'TRANSFER',
-        status: 'PENDING',
-      },
-      _sum: {
-        amount: true,
-      },
-      _count: {
-        id: true,
-      },
-    }),
+    getPendingTransferSummary(),
 
     prisma.payment.count({
       where: {
