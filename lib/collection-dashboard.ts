@@ -41,6 +41,13 @@ function safePage(value?: string) {
 }
 
 export async function getCollectionDashboard(filters: CollectionFilters) {
+  const department = enumValue(filters.department, DEPARTMENTS);
+  const level = enumValue(filters.level, LEVELS);
+  const studentWhere: Prisma.StudentWhereInput = {
+    ...(department ? { department } : {}),
+    ...(level ? { level } : {}),
+  };
+
   const [sessions, populationGroups] = await Promise.all([
     prisma.feeItem.findMany({
       distinct: ["session"],
@@ -63,8 +70,6 @@ export async function getCollectionDashboard(filters: CollectionFilters) {
         ? requestedSession
         : undefined;
   const semester = enumValue(filters.semester, SEMESTERS);
-  const department = enumValue(filters.department, DEPARTMENTS);
-  const level = enumValue(filters.level, LEVELS);
   const status = enumValue(filters.status, STATUSES) ?? "ALL";
   const query = filters.q?.trim().slice(0, 100) ?? "";
   const pageSize = 20;
@@ -83,11 +88,6 @@ export async function getCollectionDashboard(filters: CollectionFilters) {
           },
         }
       : {}),
-  };
-
-  const studentWhere: Prisma.StudentWhereInput = {
-    ...(department ? { department } : {}),
-    ...(level ? { level } : {}),
   };
 
   const [departmentRows, pendingTransfers, studentCount] = await Promise.all([
