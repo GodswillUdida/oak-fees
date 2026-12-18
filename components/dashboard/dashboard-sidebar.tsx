@@ -11,6 +11,7 @@ import {
   CreditCard,
   LogOut,
   Wallet,
+  ChartColumnIncreasing,
   ClipboardList,
   ShieldCheck,
   X,
@@ -52,6 +53,7 @@ const navigation: Record<DashboardRole, NavigationItem[]> = {
     { label: 'Overview', href: '/accountant', icon: LayoutDashboard },
     { label: 'Payments', href: '/accountant/payments', icon: CreditCard },
     { label: 'Transactions', href: '/accountant/transactions', icon: Wallet },
+    { label: 'Collection Analytics', href: '/accountant/collections', icon: ChartColumnIncreasing },
     { label: 'Reconciliation', href: '/accountant/reconciliation', icon: ShieldCheck },
   ],
 
@@ -59,6 +61,7 @@ const navigation: Record<DashboardRole, NavigationItem[]> = {
     { label: 'Overview', href: '/admin', icon: LayoutDashboard },
     { label: 'Students', href: '/admin/students', icon: Users },
     { label: 'Fee Management', href: '/admin/fees', icon: Wallet },
+    { label: 'Collection Analytics', href: '/admin/collections', icon: ChartColumnIncreasing },
     { label: 'Reports', href: '/admin/reports', icon: ReceiptText },
     { label: 'Reconciliation', href: '/admin/reconciliation', icon: ShieldCheck },
     { label: 'Audit Logs', href: '/admin/audit-logs', icon: ClipboardList },

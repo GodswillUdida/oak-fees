@@ -1,7 +1,7 @@
-
 'use server';
 
 import { redirect } from 'next/navigation';
+import { revalidatePath } from 'next/cache';
 import { prisma } from '@/lib/prisma';
 import { requireRole } from '@/lib/auth';
 import {
@@ -110,210 +110,208 @@ async function createReservedPayment(params: {
     method === 'PAYSTACK' ? 'OAK' : 'TRF'
   );
 
- return prisma.$transaction(
-  async (tx) => {
-    const sortedIds = [...invoiceIds].sort();
+  return prisma.$transaction(
+    async (tx) => {
+      const sortedIds = [...invoiceIds].sort();
 
-    const lockedInvoices = await tx.$queryRaw<Array<{ id: string }>>(
-      Prisma.sql`
-        SELECT "id"
-        FROM "Invoice"
-        WHERE "id" IN (${Prisma.join(sortedIds)})
-        ORDER BY "id"
-        FOR UPDATE
-      `
-    );
-
-    if (lockedInvoices.length !== invoiceIds.length) {
-      throw new PaymentValidationError(
-        'One or more selected invoices could not be found.'
+      const lockedInvoices = await tx.$queryRaw<Array<{ id: string }>>(
+        Prisma.sql`
+          SELECT "id"
+          FROM "Invoice"
+          WHERE "id" IN (${Prisma.join(sortedIds)})
+          ORDER BY "id"
+          FOR UPDATE
+        `
       );
-    }
 
-    const invoices = await tx.invoice.findMany({
-      where: {
-        id: { in: invoiceIds },
-        studentId,
-      },
-      include: {
-        feeItem: {
-          select: {
-            name: true,
-            type: true,
-            session: true,
-            semester: true,
-          },
-        },
-      },
-    });
-
-    if (invoices.length !== invoiceIds.length) {
-      throw new PaymentValidationError(
-        'One or more invoices were not found or do not belong to you.'
-      );
-    }
-
-    const invoiceMap = new Map(invoices.map((item) => [item.id, item]));
-    const selectedInvoices = invoiceIds.map((id) => invoiceMap.get(id)!);
-    const firstInvoice = selectedInvoices[0];
-
-    if (
-      selectedInvoices.some(
-        (invoice) =>
-          invoice.session !== firstInvoice.session ||
-          invoice.semester !== firstInvoice.semester
-      )
-    ) {
-      throw new PaymentValidationError(
-        'You can only pay invoices for one academic session and semester at a time.'
-      );
-    }
-
-    const feeTypes = selectedInvoices.map((invoice) => {
-      if (
-        invoice.feeItem.session !== invoice.session ||
-        invoice.feeItem.semester !== invoice.semester
-      ) {
+      if (lockedInvoices.length !== invoiceIds.length) {
         throw new PaymentValidationError(
-          'An invoice has inconsistent academic session or semester details.'
+          'One or more selected invoices could not be found.'
         );
       }
 
-      return invoice.feeItem.type;
-    });
-
-    if (new Set(feeTypes).size !== feeTypes.length) {
-      throw new PaymentValidationError(
-        'You can only select one invoice per fee type.'
-      );
-    }
-
-    const existingAllocations = await tx.paymentAllocation.groupBy({
-      by: ['invoiceId'],
-      where: {
-        invoiceId: { in: invoiceIds },
-        payment: {
-          is: {
-            status: {
-              in: ['PENDING', 'SUCCESS'],
+      const invoices = await tx.invoice.findMany({
+        where: {
+          id: { in: invoiceIds },
+          studentId,
+        },
+        include: {
+          feeItem: {
+            select: {
+              name: true,
+              type: true,
+              session: true,
+              semester: true,
             },
           },
         },
-      },
-      _sum: { amount: true },
-    });
+      });
 
-    const reservedAmounts = new Map(
-      existingAllocations.map((item) => [
-        item.invoiceId,
-        item._sum.amount ?? new Prisma.Decimal(0),
-      ])
-    );
-
-    const preparedAllocations: PreparedAllocation[] = [];
-
-    for (const requested of allocations) {
-      const invoice = invoiceMap.get(requested.invoiceId)!;
-
-      const reserved =
-        reservedAmounts.get(invoice.id) ?? new Prisma.Decimal(0);
-
-      const remainingBalance = invoice.amountDue.minus(reserved);
-
-      if (remainingBalance.lessThanOrEqualTo(0)) {
+      if (invoices.length !== invoiceIds.length) {
         throw new PaymentValidationError(
-          `No outstanding balance remains for ${invoice.feeItem.name}.`
+          'One or more invoices were not found or do not belong to you.'
         );
       }
 
-      let amount: Prisma.Decimal;
+      const invoiceMap = new Map(invoices.map((item) => [item.id, item]));
+      const selectedInvoices = invoiceIds.map((id) => invoiceMap.get(id)!);
+      const firstInvoice = selectedInvoices[0];
 
-      if (requested.amount) {
-        try {
-          nairaToKobo(requested.amount);
-          amount = new Prisma.Decimal(requested.amount);
-        } catch {
-          throw new PaymentValidationError(
-            `Enter a valid Naira amount for ${invoice.feeItem.name}.`
-          );
-        }
-
-        if (
-          amount.lessThanOrEqualTo(0) ||
-          amount.greaterThan(remainingBalance)
-        ) {
-          throw new PaymentValidationError(
-            `The amount for ${invoice.feeItem.name} must be greater than zero and cannot exceed its outstanding balance of ₦${remainingBalance.toFixed(2)}.`
-          );
-        }
-      } else {
-        amount = remainingBalance;
+      if (
+        selectedInvoices.some(
+          (invoice) =>
+            invoice.session !== firstInvoice.session ||
+            invoice.semester !== firstInvoice.semester
+        )
+      ) {
+        throw new PaymentValidationError(
+          'You can only pay invoices for one academic session and semester at a time.'
+        );
       }
 
-      preparedAllocations.push({
-        invoiceId: invoice.id,
-        amount,
+      const feeTypes = selectedInvoices.map((invoice) => {
+        if (
+          invoice.feeItem.session !== invoice.session ||
+          invoice.feeItem.semester !== invoice.semester
+        ) {
+          throw new PaymentValidationError(
+            'An invoice has inconsistent academic session or semester details.'
+          );
+        }
+
+        return invoice.feeItem.type;
       });
-    }
 
-    const totalAmount = preparedAllocations.reduce(
-      (total, item) => total.plus(item.amount),
-      new Prisma.Decimal(0)
-    );
+      if (new Set(feeTypes).size !== feeTypes.length) {
+        throw new PaymentValidationError(
+          'You can only select one invoice per fee type.'
+        );
+      }
 
-    if (minimumAmount && totalAmount.lessThan(minimumAmount)) {
-      throw new PaymentValidationError(
-        `The minimum payment amount is ₦${minimumAmount.toFixed(2)}.`
-      );
-    }
-
-    if (totalAmount.lessThanOrEqualTo(0)) {
-      throw new PaymentValidationError(
-        'Payment amount must be greater than zero.'
-      );
-    }
-
-    // Validate Kobo conversion for Paystack.
-    try {
-      nairaToKobo(totalAmount.toFixed(2));
-    } catch {
-      throw new PaymentValidationError('The payment amount is invalid.');
-    }
-
-    const payment = await tx.payment.create({
-      data: {
-        amount: totalAmount,
-        method,
-        status: 'PENDING',
-        reference,
-        proofNote,
-        allocations: {
-          create: preparedAllocations.map((item) => ({
-            invoiceId: item.invoiceId,
-            amount: item.amount,
-          })),
+      const existingAllocations = await tx.paymentAllocation.groupBy({
+        by: ['invoiceId'],
+        where: {
+          invoiceId: { in: invoiceIds },
+          payment: {
+            is: {
+              status: {
+                in: ['PENDING', 'SUCCESS'],
+              },
+            },
+          },
         },
-      },
-      select: {
-        id: true,
-        reference: true,
-        amount: true,
-        // proofNote: true,  
-      },
-    });
+        _sum: { amount: true },
+      });
 
-    return {
-      payment,
-      session: firstInvoice.session,
-      semester: firstInvoice.semester,
-      feeNames: selectedInvoices.map((item) => item.feeItem.name),
-    };
-  },
-  {
-    maxWait: 10_000,
-    timeout: 15_000,
-  }
-);
+      const reservedAmounts = new Map(
+        existingAllocations.map((item) => [
+          item.invoiceId,
+          item._sum.amount ?? new Prisma.Decimal(0),
+        ])
+      );
+
+      const preparedAllocations: PreparedAllocation[] = [];
+
+      for (const requested of allocations) {
+        const invoice = invoiceMap.get(requested.invoiceId)!;
+
+        const reserved =
+          reservedAmounts.get(invoice.id) ?? new Prisma.Decimal(0);
+
+        const remainingBalance = invoice.amountDue.minus(reserved);
+
+        if (remainingBalance.lessThanOrEqualTo(0)) {
+          throw new PaymentValidationError(
+            `No outstanding balance remains for ${invoice.feeItem.name}.`
+          );
+        }
+
+        let amount: Prisma.Decimal;
+
+        if (requested.amount) {
+          try {
+            nairaToKobo(requested.amount);
+            amount = new Prisma.Decimal(requested.amount);
+          } catch {
+            throw new PaymentValidationError(
+              `Enter a valid Naira amount for ${invoice.feeItem.name}.`
+            );
+          }
+
+          if (
+            amount.lessThanOrEqualTo(0) ||
+            amount.greaterThan(remainingBalance)
+          ) {
+            throw new PaymentValidationError(
+              `The amount for ${invoice.feeItem.name} must be greater than zero and cannot exceed its outstanding balance of ₦${remainingBalance.toFixed(2)}.`
+            );
+          }
+        } else {
+          amount = remainingBalance;
+        }
+
+        preparedAllocations.push({
+          invoiceId: invoice.id,
+          amount,
+        });
+      }
+
+      const totalAmount = preparedAllocations.reduce(
+        (total, item) => total.plus(item.amount),
+        new Prisma.Decimal(0)
+      );
+
+      if (minimumAmount && totalAmount.lessThan(minimumAmount)) {
+        throw new PaymentValidationError(
+          `The minimum payment amount is ₦${minimumAmount.toFixed(2)}.`
+        );
+      }
+
+      if (totalAmount.lessThanOrEqualTo(0)) {
+        throw new PaymentValidationError(
+          'Payment amount must be greater than zero.'
+        );
+      }
+
+      try {
+        nairaToKobo(totalAmount.toFixed(2));
+      } catch {
+        throw new PaymentValidationError('The payment amount is invalid.');
+      }
+
+      const payment = await tx.payment.create({
+        data: {
+          amount: totalAmount,
+          method,
+          status: 'PENDING',
+          reference,
+          proofNote,
+          allocations: {
+            create: preparedAllocations.map((item) => ({
+              invoiceId: item.invoiceId,
+              amount: item.amount,
+            })),
+          },
+        },
+        select: {
+          id: true,
+          reference: true,
+          amount: true,
+        },
+      });
+
+      return {
+        payment,
+        session: firstInvoice.session,
+        semester: firstInvoice.semester,
+        feeNames: selectedInvoices.map((item) => item.feeItem.name),
+      };
+    },
+    {
+      maxWait: 10_000,
+      timeout: 15_000,
+    }
+  );
 }
 
 // ============================================================================
@@ -437,24 +435,23 @@ export async function submitBankTransferAction(
 
     const allocations = parseAllocations(formData);
 
-    const result = await createReservedPayment({
+    const proofNote =
+      `Bank transfer reference: ${bankReference}\n\n` +
+      `Student note: ${transferNote}`;
+
+    await createReservedPayment({
       studentId: session.student.id,
       allocations,
       method: 'TRANSFER',
-      proofNote:
-        `Bank transfer reference: ${bankReference}\n\n` +
-        `Student note: ${transferNote}`,
+      proofNote,
     });
 
-    // Keep the bank reference and note together for accountant review.
-    await prisma.payment.update({
-      where: { id: result.payment.id },
-      data: {
-        proofNote:
-          `Bank transfer reference: ${bankReference}\n\n` +
-          `Student note: ${transferNote}`,
-      },
-    });
+    // Invalidate the staff-facing views so a newly submitted transfer appears
+    // immediately in both dashboards and the accountant review queue.
+    revalidatePath('/admin');
+    revalidatePath('/accountant');
+    revalidatePath('/accountant/payments');
+    revalidatePath('/accountant/transactions');
 
     return {
       success:

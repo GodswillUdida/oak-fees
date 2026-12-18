@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { requireRole } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { getPendingTransferSummary } from '@/lib/pending-transfer-summary';
 
 export const instant = false;
 
@@ -52,18 +53,7 @@ export default async function AccountantDashboard() {
       },
     }),
 
-    prisma.payment.aggregate({
-      where: {
-        method: 'TRANSFER',
-        status: 'PENDING',
-      },
-      _sum: {
-        amount: true,
-      },
-      _count: {
-        id: true,
-      },
-    }),
+    getPendingTransferSummary(),
 
     prisma.payment.count({
       where: {
@@ -182,6 +172,13 @@ export default async function AccountantDashboard() {
         </div>
 
         <div className="flex flex-wrap gap-2">
+          <Link
+            href="/accountant/collections"
+            className="inline-flex items-center justify-center gap-2 rounded-lg border bg-background px-4 py-2.5 text-sm font-medium transition-colors hover:bg-muted"
+          >
+            <Wallet className="size-4" />
+            Collection Analytics
+          </Link>
           <Link
             href="/accountant/transactions"
             className="inline-flex items-center justify-center gap-2 rounded-lg border bg-background px-4 py-2.5 text-sm font-medium transition-colors hover:bg-muted"
